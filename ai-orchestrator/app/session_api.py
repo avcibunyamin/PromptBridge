@@ -1,12 +1,12 @@
 """Bounded work API, a single local worker owner, and replayable event stream."""
 import asyncio
 from contextlib import asynccontextmanager
-import fcntl
 import json
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request, Depends, Query, Response
+from app.platform_io import lock_exclusive
 from app.security import mutation_guard
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, ConfigDict
@@ -25,7 +25,7 @@ async def worker_lifespan(app, db_path):
     # Avoid marking another live server's work as interrupted on startup.
     owner = open(Path(db_path).with_suffix('.runner.lock'), 'a')
     try:
-        fcntl.flock(owner.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_exclusive(owner)
         conn = store.connect(db_path)
         try:
             store.migrate(conn, worker_owned=True)

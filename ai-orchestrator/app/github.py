@@ -11,7 +11,6 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import time
 import unicodedata
@@ -20,7 +19,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from app import loop_store, store, works_store as ws, user_settings
-from app.adapters.process import executable
+from app.adapters.process import executable, kill_group, popen_group
 from app.security import mutation_guard
 
 GITHUB = 'https://github.com/'   # tests point this at a local folder of bare repositories
@@ -100,13 +99,13 @@ def _env():
 
 
 def run(argv, *, cwd=None, stdin='', timeout=None):
-    proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, env=_env(), start_new_session=True)
+    proc = popen_group(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding='utf-8', errors='replace', env=_env())
     try:
         out, err = proc.communicate(stdin, timeout=timeout or TIMEOUT)
     except subprocess.TimeoutExpired:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            kill_group(proc.pid)
         except ProcessLookupError:
             pass
         try:

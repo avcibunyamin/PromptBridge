@@ -83,7 +83,7 @@ def create(source: str, work_id: str, title: str, conn=None) -> tuple[str, str]:
     path, branch = plan(source, work_id, title)
     if path.exists():   # a create that died after `worktree add`: reuse only our own copy of this source
         listed = git(src, 'worktree', 'list', '--porcelain')
-        if f'worktree {path.resolve()}\n' not in listed + '\n':
+        if f'worktree {path.resolve().as_posix()}\n' not in listed + '\n':
             raise GitHubError('worktree_exists', f'Kopya klasörü zaten var: {path}')
         return str(path.resolve()), git(path, 'branch', '--show-current').strip()
     try:

@@ -1,0 +1,15 @@
+# Preset for Windows: Claude Code writes, one Antigravity (agy) account reviews read-only.
+# Copy to .system\providers.yaml, then add the account under Settings -> Accounts or sign in with the command shown there.
+# Windows allows a single agy account: agy keeps its sign-in in the Credential Manager, one per Windows user.
+roles:
+  author:
+    - provider: claude
+      profile: WRITE
+  reviewer:
+    - provider: agy@acct1/gemini-3.8-flash-high
+      profile: READ_ONLY
+require_handover_approval: false
+max_context_continuations: 0
+allowed:
+  author: [claude, agy@acct1]
+  reviewer: [claude, agy@acct1]

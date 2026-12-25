@@ -2,13 +2,13 @@
 import json
 import os
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 from app import store, runner_store as repo
 from app.runner import SessionRunner
 from app.provider_policy import normalize
+from tests.fakebin import script
 
 CODEX = r'''
 import json,sys
@@ -43,13 +43,12 @@ class FallbackSubprocessTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_process_quota_cleanup_backup_and_persistent_receipts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); ws=root/'workspace';ws.mkdir()
-            for name,source in [('codex',CODEX),('claude',CLAUDE)]:
-                f=root/name;f.write_text('#!'+sys.executable+'\n'+source);f.chmod(0o700)
+            codex,claude=script(root/'codex',CODEX),script(root/'claude',CLAUDE)
             db=root/'db';conn=store.connect(db);store.migrate(conn)
             policy=normalize({'roles':{'author':['codex','claude'],'reviewer':['claude']}})
             repo.create_session(conn,'s',str(ws),'auto',policy=policy)
             repo.add_session_step(conn,'step','s',0,'codex','finish the file',role='author')
-            with patch.dict(os.environ,{'CONDUCTOR_CODEX_BIN':str(root/'codex'),'CONDUCTOR_CLAUDE_BIN':str(root/'claude')}):
+            with patch.dict(os.environ,{'CONDUCTOR_CODEX_BIN':codex,'CONDUCTOR_CLAUDE_BIN':claude,'PYTHONUTF8':'1'}):
                 await SessionRunner(db,step_timeout=10).run_session('s')
             session=repo.get_session(conn,'s')
             attempts=[dict(r) for r in conn.execute('SELECT * FROM session_attempts ORDER BY attempt_no')]
@@ -87,13 +86,12 @@ sys.stdin.read()
 '''
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); ws=root/'work'; ws.mkdir()
-            for name,source in [('claude',claude),('codex',codex)]:
-                file=root/name;file.write_text('#!'+sys.executable+'\n'+source);file.chmod(0o700)
+            claude,codex=script(root/'claude',claude),script(root/'codex',codex)
             db=root/'db';conn=store.connect(db);store.migrate(conn)
             policy=normalize({'roles':{'author':['codex'],'reviewer':['claude','codex']}})
             repo.create_session(conn,'s',str(ws),'auto',policy=policy)
             repo.add_session_step(conn,'step','s',0,'claude','review only',role='reviewer')
-            with patch.dict(os.environ,{'CONDUCTOR_CODEX_BIN':str(root/'codex'),'CONDUCTOR_CLAUDE_BIN':str(root/'claude')}):
+            with patch.dict(os.environ,{'CONDUCTOR_CODEX_BIN':codex,'CONDUCTOR_CLAUDE_BIN':claude,'PYTHONUTF8':'1'}):
                 await SessionRunner(db,step_timeout=10).run_session('s')
             self.assertEqual(repo.get_session(conn,'s')['status'],'SUCCEEDED')
             rows=conn.execute('SELECT provider,profile,status FROM session_attempts ORDER BY attempt_no').fetchall()

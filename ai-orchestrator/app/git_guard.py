@@ -7,6 +7,7 @@ import hashlib
 import os
 import stat
 from pathlib import Path
+from app.platform_io import open_nofollow
 
 WATCHED = ('config', 'config.worktree', 'info/attributes', 'info/exclude', 'objects/info/alternates')
 DIRS = ('hooks', 'info', 'objects/info', 'modules', 'worktrees')   # a symlinked one is reported itself
@@ -22,7 +23,7 @@ def _digest(path: Path) -> str:
         if not stat.S_ISREG(st.st_mode):
             return f'special:{stat.S_IFMT(st.st_mode):o}'
         h = hashlib.sha256()
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
+        with os.fdopen(open_nofollow(path), 'rb') as f:
             st = os.fstat(f.fileno())
             if not stat.S_ISREG(st.st_mode):
                 return f'special:{stat.S_IFMT(st.st_mode):o}'
@@ -49,7 +50,7 @@ def _linked(git: Path, found: dict | None = None) -> Path | None:
         st = git.lstat()
         if not stat.S_ISREG(st.st_mode) or st.st_size > 4096:
             return None
-        with os.fdopen(os.open(git, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
+        with os.fdopen(open_nofollow(git), 'rb') as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
                 return None
             text = f.read(4096).decode('utf-8', errors='replace').strip()
@@ -73,7 +74,7 @@ def _linked(git: Path, found: dict | None = None) -> Path | None:
                     found['common:commondir'] = _digest(common)
             else:
                 try:
-                    with os.fdopen(os.open(common, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
+                    with os.fdopen(open_nofollow(common), 'rb') as f:
                         fst = os.fstat(f.fileno())
                         if stat.S_ISREG(fst.st_mode):
                             target = (gitdir / f.read(4096).decode('utf-8', errors='replace').strip()).resolve()
@@ -125,7 +126,7 @@ def _git_dir(git: Path) -> dict:
             continue
         seen = 0
         for directory, dirs, files in os.walk(base, followlinks=False):
-            rel = '.git/' + str(Path(directory).relative_to(git))
+            rel = '.git/' + Path(directory).relative_to(git).as_posix()
             dname = Path(directory).name.casefold()
             if dname == 'objects':
                 dirs[:] = [d for d in dirs if d.casefold() == 'info']

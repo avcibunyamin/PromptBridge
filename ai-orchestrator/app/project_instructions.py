@@ -13,6 +13,8 @@ import os
 import posixpath
 import re
 import stat
+from app import platform_io
+from app.platform_io import WINDOWS
 
 # provider -> (workspace file, snapshot table). K-011 (Claude), K-014 (Codex).
 FILES = {'claude': ('CLAUDE.md', 'session_project_instructions'),
@@ -60,7 +62,13 @@ def _root_unchanged(workspace, root_fd, name):
 
 def _classify(parent_fd, name, missing='import_not_found'):
     try:
-        item = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        if WINDOWS:   # no dir_fd here: the parent's real path stands in for it
+            name = os.path.join(platform_io.final_path(parent_fd), name)
+            if os.path.isjunction(name):
+                return 'symlink'
+            item = os.stat(name, follow_symlinks=False)
+        else:
+            item = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
     except FileNotFoundError:
         return missing
     except OSError:
@@ -72,19 +80,48 @@ def _classify(parent_fd, name, missing='import_not_found'):
     return 'unreadable'
 
 
+def _open_at(parent_fd, name, *, directory=False):
+    """open(2) of one path component below an open directory; a link is refused."""
+    if not WINDOWS:
+        return os.open(name, os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if directory else os.O_NONBLOCK),
+                       dir_fd=parent_fd)
+    expected = os.path.join(platform_io.final_path(parent_fd), name)
+    fd = platform_io.open_nofollow(expected)
+    try:
+        if directory and not stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise NotADirectoryError(expected)
+        # The parent may have been swapped for a link in between; the opened file must really be below it.
+        if os.path.normcase(platform_io.final_path(fd)) != os.path.normcase(expected):
+            raise OSError('opened outside its folder')
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _open_root(workspace):
+    if WINDOWS:
+        fd = platform_io.open_nofollow(workspace)
+        if not stat.S_ISDIR(os.fstat(fd).st_mode):
+            os.close(fd)
+            raise NotADirectoryError(workspace)
+        return fd
+    return os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
 def _open_file(root_fd, rel, *, missing='import_not_found', single_link=False):
     parts = rel.split('/')
     current = os.dup(root_fd)
     try:
         for part in parts[:-1]:
             try:
-                nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=current)
+                nxt = _open_at(current, part, directory=True)
             except OSError as exc:
                 raise ResolveError(_classify(current, part, missing), rel) from exc
             os.close(current)
             current = nxt
         try:
-            fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=current)
+            fd = _open_at(current, parts[-1])
         except OSError as exc:
             raise ResolveError(_classify(current, parts[-1], missing), rel) from exc
         info = os.fstat(fd)
@@ -156,7 +193,7 @@ def resolve(workspace, *, provider='claude', test_hook=None):
     """
     name = FILES[provider][0]
     try:
-        root_fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        root_fd = _open_root(workspace)
     except OSError:
         try:
             info = os.stat(workspace, follow_symlinks=False)

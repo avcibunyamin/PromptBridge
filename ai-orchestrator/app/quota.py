@@ -4,19 +4,21 @@ agy: the interactive `/usage` screen per account, read in a pty (no message is t
 Codex: app-server `account/rateLimits/read` per account. Claude: the `rate_limit_event`s its runs emit,
 kept in memory. Served from memory; refreshed on an explicit Mac request or after an agy/Codex step.
 """
-import fcntl
 import json
 import os
-import pty
 import re
 import select
-import signal
 import struct
 import subprocess
-import termios
 import threading
 import time
+from app.adapters.process import kill_group, popen_group
+from app.platform_io import WINDOWS
 from app.provider_policy import split
+if not WINDOWS:
+    import fcntl
+    import pty
+    import termios
 
 AGY_TIMEOUT, CODEX_TIMEOUT, AUTO_GAP = 30.0, 20.0, 120.0
 AUTO = False                   # `serve` turns on the refresh after a step; tests and tools never start one
@@ -83,7 +85,7 @@ def parse_agy_usage(screen):
 
 def _kill(proc):
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        kill_group(proc.pid)
     except OSError:
         pass
     try:
@@ -94,6 +96,8 @@ def _kill(proc):
 
 def _agy(db_path, account):
     """(groups, error). Interactive `agy` in the account's own HOME, in Conductor's empty probe folder."""
+    if WINDOWS:
+        return [], 'unavailable'          # ponytail: no pty here; the quota display stays empty, runs are unaffected
     from app.adapters.agy import agy_binary, agy_home, prepare_home
     import stat
     probe_dir = os.path.join(os.path.dirname(os.path.abspath(db_path)), f'agy-probe-{account}')   # own per account
@@ -199,8 +203,8 @@ def _codex(db_path, base):
     from app import provider_auth
     try:
         _, account, _, _ = split(base)
-        proc = subprocess.Popen([codex_binary(), *CODEX_ARGS], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, start_new_session=True,
+        proc = popen_group([codex_binary(), *CODEX_ARGS], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL,
                                 env=codex_env(codex_home(db_path, account)), cwd='/')
     except Exception:
         return [], 'unavailable'

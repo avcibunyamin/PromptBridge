@@ -130,7 +130,7 @@ def checks(root: Path, *, server: bool = True) -> list[dict]:
             schema = info.get('schema', '?')
             check('server', 'OK', f'running at {HEALTH_URL} (commit {commit}, schema {schema})')
         except Exception:
-            check('server', 'WARN', 'not running: .venv/bin/python -m app serve')
+            check('server', 'WARN', 'not running: ' + ('.venv\\Scripts\\python' if sys.platform == 'win32' else '.venv/bin/python') + ' -m app serve')
 
     return result
 

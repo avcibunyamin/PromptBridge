@@ -47,6 +47,33 @@ jobs:
         working-directory: ai-orchestrator
         run: .venv/bin/python -m unittest discover -s tests
 
+  backend-windows:
+    if: github.repository == 'avcibunyamin/PromptBridge' || github.event_name == 'workflow_dispatch'
+    name: backend (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ai-orchestrator/requirements.txt
+      - name: Git identity for tests that commit
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.invalid"
+      - name: Install
+        working-directory: ai-orchestrator
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install -r requirements.txt
+      - name: Tests (no provider calls)
+        working-directory: ai-orchestrator
+        run: .venv\Scripts\python -m tests.windows_suite
+
   ui:
     if: github.repository == 'avcibunyamin/PromptBridge' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

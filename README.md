@@ -19,7 +19,7 @@
 
 ## Requirements
 
-- **OS:** macOS (primary). Linux: server and panel only — see [Platform support](#platform-support).
+- **OS:** macOS (primary). Windows: see [docs/WINDOWS.md](docs/WINDOWS.md). Linux: server and panel only — see [Platform support](#platform-support).
 - **Python 3.12+** and **Node.js 22.6+** (only to rebuild the panel or run the UI tests) (on macOS: `brew install python@3.12 node`).
 - **At least one provider CLI:** Claude Code (`claude`), Antigravity (`agy`), Codex (`codex`) or Ollama (`ollama`).
 - Optional: `gh` (GitHub clone / draft PR), `tailscale` (phone access), Xcode Command Line Tools (Mac app).
@@ -125,15 +125,15 @@ For first runs, an **isolated copy** (separate git worktree) is recommended: you
 
 ## Platform support
 
-| Feature | macOS | Linux |
-| --- | :---: | :---: |
-| Server + web panel | ✓ | ✓ |
-| launchd auto-start | ✓ | — (macOS only) |
-| Pre-review tests in a no-network sandbox | ✓ | — (not available on Linux) |
-| Preview sandbox (optional) | ✓ | — (macOS only) |
-| Antigravity account isolation via keychain | ✓ | — |
-| Mac app | ✓ | — |
-| Phone via Tailscale | ✓ | ✓ |
+| Feature | macOS | Linux | Windows |
+| --- | :---: | :---: | :---: |
+| Server + web panel | ✓ | ✓ | ✓ |
+| launchd auto-start | ✓ | — (macOS only) | — |
+| Pre-review tests in a no-network sandbox | ✓ | — (not available on Linux) | — |
+| Preview sandbox (optional) | ✓ | — (macOS only) | — |
+| Antigravity account isolation via keychain | ✓ | — | — (one account) |
+| Mac app | ✓ | — | — |
+| Phone via Tailscale | ✓ | ✓ | not tested |
 
 ---
 

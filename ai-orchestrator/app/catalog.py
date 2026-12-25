@@ -7,12 +7,13 @@ The catalog only offers options: `providers.yaml` and its `allowed` ceiling stay
 """
 import json
 import os
-import select
 import subprocess
 import threading
 import time
 import urllib.parse
 import urllib.request
+from app.adapters.process import popen_group
+from app.platform_io import wait_readable
 from app.provider_policy import CAPABILITIES, MODEL_RE, split
 
 CLAUDE_FALLBACKS = (
@@ -83,8 +84,8 @@ def _agy(db_path, account):
     from app import provider_auth
     try:
         env = prepare_home(agy_home(db_path, account))
-        proc = subprocess.Popen([agy_binary(), 'models'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, start_new_session=True, env=env, cwd='/')
+        proc = popen_group([agy_binary(), 'models'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, env=env, cwd='/')
     except Exception as exc:   # not installed, home unusable: the catalog says so instead of failing
         return [], 'unavailable'
     buf, exited = b'', False
@@ -125,7 +126,7 @@ def _rpc_line(proc, deadline):
             line, rest = bytes(buf).split(b'\n', 1)
             proc._conductor_buf = bytearray(rest)
             return json.loads(line)
-        ready = select.select([fd], [], [], min(0.05, max(0, deadline - time.monotonic())))[0]
+        ready = wait_readable(fd, min(0.05, max(0, deadline - time.monotonic())))
         if not ready:
             continue
         chunk = os.read(fd, 4096)
@@ -153,8 +154,8 @@ def _codex(db_path, base):
     from app import provider_auth
     try:
         _, account, _, _ = split(base)
-        proc = subprocess.Popen([codex_binary(), *CODEX_ARGS], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, start_new_session=True,
+        proc = popen_group([codex_binary(), *CODEX_ARGS], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT,
                                 env=codex_env(codex_home(db_path, account)), cwd='/')
     except Exception:
         return [], 'unavailable'

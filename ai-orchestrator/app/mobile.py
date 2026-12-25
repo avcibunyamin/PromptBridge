@@ -83,7 +83,7 @@ def config_path(db_path) -> Path:
 def load_config(db_path) -> dict | None:
     """`{"enabled": true, "host": "<mac>.<tailnet>.ts.net", "port": 8770}` or None (gateway off)."""
     try:
-        return valid_config(json.loads(config_path(db_path).read_text()))
+        return valid_config(json.loads(config_path(db_path).read_text(encoding='utf-8')))
     except (OSError, ValueError, AttributeError):
         return None
 

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+from app.platform_io import open_nofollow
 
 IGNORED = {'.git', '.venv', 'node_modules', '__pycache__', '.system'}
 MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES = 10000, 20*1024*1024, 256*1024*1024
@@ -41,7 +42,7 @@ def snapshot(workspace, *, excluded=()):
         dirs[:] = [d for d in dirs if d not in links]
         for name in sorted(names + links):
             path = Path(directory)/name
-            rel = str(path.relative_to(root))
+            rel = path.relative_to(root).as_posix()
             if str(path.absolute()) in skip:
                 continue
             if len(files) + len(unknown) >= MAX_FILES:
@@ -54,7 +55,7 @@ def snapshot(workspace, *, excluded=()):
                 if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_FILE_BYTES or total + before.st_size > MAX_TOTAL_BYTES:
                     unknown.append(rel); continue
                 # O_NOFOLLOW closes the symlink swap window for a file itself.
-                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+                fd = open_nofollow(path)
                 with os.fdopen(fd,'rb') as stream:
                     opened = os.fstat(stream.fileno())
                     if (opened.st_dev, opened.st_ino) != (before.st_dev,before.st_ino):

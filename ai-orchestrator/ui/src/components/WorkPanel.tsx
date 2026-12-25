@@ -1,3 +1,4 @@
+import { folderName } from '../paths'
 import { canCommand, mobile } from '../mobile'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { ChevronLeft, Pin, Plus, Search } from 'lucide-react'
@@ -319,7 +320,7 @@ export function WorkPanel({head,foot,top,override,onOpen}:{head?:ReactNode;foot?
       <summary className="side-label">{t('shell.work.legacyRuns')} <span>{legacy.length}{legacyCursor?'+':''}</span></summary>
       <nav className="session-list" aria-label={t('shell.work.legacyRuns')}>
         {legacy.map(s=><button key={s.id} aria-pressed={!override&&route.kind==='session'&&route.id===s.id} className={`session ${!override&&route.kind==='session'&&route.id===s.id?'sel':''}`} onClick={()=>go({kind:'session',id:s.id})}>
-          <span className="nm">{s.workspace_path.split('/').pop()||s.workspace_path}</span><Pill status={s.status} recovered={!!s.recovered_by_human}/><span className="tm">{new Date(s.created_at).toLocaleString(locale)}</span>
+          <span className="nm">{folderName(s.workspace_path)}</span><Pill status={s.status} recovered={!!s.recovered_by_human}/><span className="tm">{new Date(s.created_at).toLocaleString(locale)}</span>
         </button>)}
         {legacyPages>0&&!legacy.length&&<p className="empty-list">{t('shell.work.emptyLegacy')}</p>}
         {legacyCursor&&<button className="btn small more" disabled={loadingMore} onClick={()=>void moreLegacy()}>{t('shell.work.more')}</button>}

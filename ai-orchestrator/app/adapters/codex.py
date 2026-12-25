@@ -8,6 +8,7 @@ import subprocess
 import tomllib
 from app.adapters.base import BaseAdapter, AdapterResult
 from app.provider_errors import codex_error, TransientEOF
+from app.platform_io import WINDOWS
 from app.adapters.process import executable, drain_stderr, stop_process, spawn_owned, release_gate, remember_group
 
 
@@ -54,12 +55,15 @@ def _project_roots(workspace):
     roots = [workspace, os.path.realpath(workspace)]
     try:
         top = subprocess.run(['git', '-C', workspace, 'rev-parse', '--show-toplevel'], capture_output=True,
-                             text=True, timeout=5)
+                             text=True, encoding='utf-8', errors='replace', timeout=5)
         if top.returncode == 0 and top.stdout.strip():
             roots += [top.stdout.strip(), os.path.realpath(top.stdout.strip())]
     except (OSError, subprocess.SubprocessError):
         pass
-    return list(dict.fromkeys(os.path.abspath(r) for r in roots))
+    roots = [os.path.abspath(r) for r in roots]
+    if WINDOWS:
+        roots += [r.lower() for r in roots]              # paths are case-insensitive here; pin the lower-case key too
+    return list(dict.fromkeys(roots))
 
 
 def distrust(home, workspace):

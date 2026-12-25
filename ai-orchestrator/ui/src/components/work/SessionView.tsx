@@ -1,3 +1,4 @@
+import { folderName } from '../../paths'
 import { canInterrupt, mobile } from '../../mobile'
 import { events } from '../../mobile'
 import { useEffect, useState } from 'react'
@@ -123,7 +124,7 @@ export function SessionView({sessionId,embedded=false,onChange,status:hint}:{ses
   return <div className={embedded?'run-view embedded':'run-view'}>
     {error&&<div className="error-banner" role="alert">{error}</div>}
     <div className="run-head">
-      <div>{!embedded&&<h1>{detail.session.workspace_path.split('/').pop()||t('session.defaultTitle')}</h1>}
+      <div>{!embedded&&<h1>{folderName(detail.session.workspace_path)||t('session.defaultTitle')}</h1>}
         <div className="sub"><Pill status={status} recovered={detail.steps.some(s=>s.terminal_reason===RECOVERED)}/>{connected&&<span className="live" role="status"><span className="dot"/>{t('session.live')}</span>}{embedded&&<span className="muted mono small">{detail.session.id}</span>}</div>
         {!embedded&&<p className="path">{detail.session.workspace_path}</p>}</div><span className="spacer"/>
       {canInterrupt()&&active(status)&&<button className="btn danger" disabled={busy||stopping} onClick={()=>void cancel()}>{stopping?t('session.stopping'):t('session.stop')}</button>}

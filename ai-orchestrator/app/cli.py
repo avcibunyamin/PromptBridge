@@ -408,6 +408,10 @@ _COMMANDS = {
 
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
+    if os.name == 'nt':   # redirected output uses the ANSI code page, which has no arrows or check marks
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, 'reconfigure'):
+                stream.reconfigure(encoding='utf-8', errors='replace')
     args = parser.parse_args(argv)
 
     logging.basicConfig(

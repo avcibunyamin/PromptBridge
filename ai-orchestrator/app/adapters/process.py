@@ -1,27 +1,77 @@
-"""Owned POSIX process groups; identity is recorded before provider execution."""
+"""Owned process groups (POSIX sessions, Windows job objects); identity is recorded before provider execution."""
 import asyncio
 import os
 from pathlib import Path
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import time
 import psutil
+from app.platform_io import WINDOWS
+if WINDOWS:
+    from app import winjob
+
+SIGKILL = getattr(signal, 'SIGKILL', signal.SIGTERM)             # Windows has one way to end a group: at once
+
+
+def _real_program(path):
+    """Windows: npm installs `codex.cmd`-style shims. cmd.exe would parse the arguments again, so a shim is never
+    started; the real program next to it is used, or the CLI counts as not installed."""
+    path = Path(path)
+    if path.suffix.lower() == '.exe':
+        return path
+    package = {'codex': '@openai/codex', 'claude': '@anthropic-ai/claude-code'}.get(path.stem.lower())
+    folder = path.parent / 'node_modules' / package if package else None
+    return next(iter(sorted(folder.rglob(path.stem + '.exe'))), None) if folder and folder.is_dir() else None
 
 
 def executable(env_key, name, candidates=()):
     configured = os.environ.get(env_key)
     for path in [configured] if configured else [shutil.which(name), *candidates]:
+        if WINDOWS and path:
+            path = _real_program(path)
         if path and Path(path).is_file() and os.access(path, os.X_OK):
             return str(Path(path).resolve())
     raise FileNotFoundError(f'{name} not found; configure {env_key}')
 
 
+def process_group(pid):
+    return winjob.group_of(pid) if WINDOWS else os.getpgid(pid)
+
+
+def kill_group(pgid, sig=SIGKILL):
+    """Signal a whole owned group; ProcessLookupError when it no longer exists."""
+    if WINDOWS:
+        winjob.terminate(pgid)
+    else:
+        os.killpg(pgid, sig)
+
+
+def _started_suspended(pid, kill):
+    """Windows: the new process has not run yet; make it the leader of its own group or end it."""
+    try:
+        winjob.adopt(pid)
+    except BaseException:
+        kill()
+        raise
+
+
+def popen_group(args, **kwargs):
+    """subprocess.Popen in its own group, for short probes and tools."""
+    if not WINDOWS:
+        return subprocess.Popen(args, start_new_session=True, **kwargs)
+    proc = subprocess.Popen(args, creationflags=winjob.FLAGS, **kwargs)
+    _started_suspended(proc.pid, proc.kill)
+    winjob.resume(proc.pid)
+    return proc
+
+
 def identity(pid):
     try:
         proc = psutil.Process(pid)
-        return {'pid': pid, 'start_time': proc.create_time(), 'pgid': os.getpgid(pid),
+        return {'pid': pid, 'start_time': proc.create_time(), 'pgid': process_group(pid),
                 'boot_time': psutil.boot_time()}
     except (psutil.NoSuchProcess, ProcessLookupError):
         return None
@@ -44,6 +94,8 @@ def same_identity(a, b):
 
 def group_members(pgid):
     members = []
+    if WINDOWS:
+        return [item for item in map(identity, winjob.members(pgid)) if item]
     for proc in psutil.process_iter(['pid']):
         try:
             if os.getpgid(proc.pid) == pgid:
@@ -85,7 +137,31 @@ def without_credentials(env=None):
             'GIT_CONFIG_KEY_1': 'credential.interactive', 'GIT_CONFIG_VALUE_1': 'false'}
 
 
+_gates = {}                                                      # Windows: gate fd -> pid of the suspended process
+
+
+async def _spawn_suspended(args, cwd, env):
+    """Windows: the process is created suspended and joins its job first; release_gate lets it run."""
+    process = await asyncio.create_subprocess_exec(
+        *args, cwd=cwd, env=without_credentials(env), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE, creationflags=winjob.FLAGS, limit=4*1024*1024)
+    _started_suspended(process.pid, process.kill)
+    try:
+        owner = identity(process.pid)
+        if owner is None or owner['pgid'] != process.pid:
+            raise ProcessCleanupError('could not capture new process identity')
+        gate = os.open(os.devnull, os.O_RDONLY)                  # callers close it like the POSIX gate
+    except BaseException:
+        winjob.terminate(process.pid)
+        await process.wait()
+        raise
+    _gates[gate] = process.pid
+    return process, owner, gate
+
+
 async def spawn_owned(args, cwd, env=None):
+    if WINDOWS:
+        return await _spawn_suspended(args, cwd, env)
     # A separate gate FD prevents model execution until the ownership event has
     # been committed by the consumer. EOF (e.g. server crash) exits without exec.
     read_fd, write_fd = os.pipe()
@@ -114,6 +190,11 @@ async def spawn_owned(args, cwd, env=None):
 
 
 def release_gate(fd):
+    if WINDOWS:
+        pid = _gates.pop(fd)
+        os.close(fd)
+        winjob.resume(pid)
+        return
     os.write(fd, b'G')
     os.close(fd)
 
@@ -154,7 +235,7 @@ async def stop_process(process, owner=None, *, timeout=2.0):
             if not members:
                 await asyncio.wait_for(process.wait(), timeout)
                 return
-            os.killpg(pgid, signal.SIGTERM)
+            kill_group(pgid, signal.SIGTERM)
             try:
                 await asyncio.wait_for(process.wait(), timeout)
             except asyncio.TimeoutError:
@@ -163,7 +244,7 @@ async def stop_process(process, owner=None, *, timeout=2.0):
             if remaining:
                 if any(not same_identity(m, trusted.get(m['pid'])) for m in remaining):
                     raise ProcessCleanupError('unrecognized process in owned group')
-                os.killpg(pgid, signal.SIGKILL)
+                kill_group(pgid)
         await asyncio.wait_for(process.wait(), timeout)
         deadline = time.monotonic() + timeout
         while group_exists(pgid):
@@ -218,10 +299,10 @@ async def reap_owned(owner, trusted_members=(), *, timeout=2.0):
             # A live, matching leader means its pid was never reused; with
             # start_new_session the leader's pid == pgid, so the whole live group is
             # our descendants and may be signalled as a group.
-            os.killpg(pgid, signal.SIGTERM)
+            kill_group(pgid, signal.SIGTERM)
             proof['signals'].append('SIGTERM')
             if not await _await_group_gone(pgid, timeout):
-                os.killpg(pgid, signal.SIGKILL)
+                kill_group(pgid)
                 proof['signals'].append('SIGKILL')
                 await _await_group_gone(pgid, timeout)
         else:
@@ -235,7 +316,7 @@ async def reap_owned(owner, trusted_members=(), *, timeout=2.0):
             for m in members:
                 if same_identity(m, identity(m['pid'])):
                     try:
-                        os.kill(m['pid'], signal.SIGKILL)
+                        os.kill(m['pid'], SIGKILL)
                         proof['signals'].append('kill:%d' % m['pid'])
                     except ProcessLookupError:
                         pass

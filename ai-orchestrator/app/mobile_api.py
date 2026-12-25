@@ -49,7 +49,7 @@ def status(request: Request):
         saved = None
         try:
             import json
-            saved = json.loads(mobile.config_path(db).read_text())
+            saved = json.loads(mobile.config_path(db).read_text(encoding='utf-8'))
         except (OSError, ValueError):
             pass
         return {'saved': saved, 'active': getattr(request.app.state, 'mobile_gateway', None),

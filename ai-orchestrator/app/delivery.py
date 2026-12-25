@@ -18,6 +18,7 @@ import tempfile
 from pathlib import Path
 
 from . import store
+from .platform_io import fsync_dir
 from .transitions import Event, transition
 
 log = logging.getLogger(__name__)
@@ -84,11 +85,7 @@ def _atomic_write(content: bytes, dest: Path) -> Path:
                      dest.name)
         else:
             # Persist the directory entry before recording DELIVERED.
-            dir_fd = os.open(inbox_dir, os.O_RDONLY)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
+            fsync_dir(inbox_dir)
     finally:
         if tmp_path and os.path.exists(tmp_path):
             try:

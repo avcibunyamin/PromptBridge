@@ -1,3 +1,4 @@
+import { folderName } from '../paths'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Activity, FileCheck2, Gauge, Plus, RefreshCw, SlidersHorizontal, UsersRound } from 'lucide-react'
 import { listEnvelopes, listWorks, type Work } from '../api'
@@ -61,7 +62,7 @@ export function OverviewPage({onOpenWork,onNewWork,onApprovals,onSettings}:{onOp
         <ul className="recent">{works.slice(0,6).map(w=>{
           const rel=formatRelativeTime(w.updated_at)
           return <li key={w.id}><button type="button" onClick={()=>onOpenWork(w.id)}>
-            <span className="recent-title">{w.title}<span className="mono small muted">{w.workspace_path.split('/').pop()}</span></span>
+            <span className="recent-title">{w.title}<span className="mono small muted">{folderName(w.workspace_path)}</span></span>
             <span className="recent-meta">
               {rel&&<time className="recent-time small muted" dateTime={w.updated_at}>{rel}</time>}
               {w.latest_session?<Pill status={w.latest_session.status}/>:<span className="pill idle"><span className="d" aria-hidden/>{t('shell.overview.noRun')}</span>}

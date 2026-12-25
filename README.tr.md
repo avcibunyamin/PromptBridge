@@ -19,7 +19,7 @@
 
 ## Gereksinimler
 
-- **İşletim Sistemi:** macOS (birincil). Linux: yalnızca sunucu ve panel — bkz. [Platform desteği](#platform-desteği).
+- **İşletim Sistemi:** macOS (birincil). Windows: bkz. [docs/WINDOWS.md](docs/WINDOWS.md). Linux: yalnızca sunucu ve panel — bkz. [Platform desteği](#platform-desteği).
 - **Python 3.12+** ve **Node.js 22.6+** (yalnızca paneli yeniden derlemek veya arayüz testlerini çalıştırmak için) (macOS'ta: `brew install python@3.12 node`).
 - **En az bir sağlayıcı CLI aracı:** Claude Code (`claude`), Antigravity (`agy`), Codex (`codex`) veya Ollama (`ollama`).
 - İsteğe bağlı: `gh` (GitHub klonlama / taslak PR), `tailscale` (telefon erişimi), Xcode Command Line Tools (Mac uygulaması).
@@ -125,15 +125,15 @@ Panel kurulumunuzu `python -m app doctor` ile aynı denetimlerle (salt okur, sa�
 
 ## Platform desteği
 
-| Özellik | macOS | Linux |
-| --- | :---: | :---: |
-| Sunucu + web paneli | ✓ | ✓ |
-| launchd ile otomatik başlatma | ✓ | — (yalnızca macOS) |
-| İnceleme öncesi ağsız korumalı alanda testler | ✓ | — (Linux'ta yok) |
-| Önizleme korumalı alanı (isteğe bağlı) | ✓ | — (yalnızca macOS) |
-| Keychain ile Antigravity hesap yalıtımı | ✓ | — |
-| Mac uygulaması | ✓ | — |
-| Tailscale ile telefon erişimi | ✓ | ✓ |
+| Özellik | macOS | Linux | Windows |
+| --- | :---: | :---: | :---: |
+| Sunucu + web paneli | ✓ | ✓ | ✓ |
+| launchd ile otomatik başlatma | ✓ | — (yalnızca macOS) | — |
+| İnceleme öncesi ağsız korumalı alanda testler | ✓ | — (Linux'ta yok) | — |
+| Önizleme korumalı alanı (isteğe bağlı) | ✓ | — (yalnızca macOS) | — |
+| Keychain ile Antigravity hesap yalıtımı | ✓ | — | — (tek hesap) |
+| Mac uygulaması | ✓ | — | — |
+| Tailscale ile telefon erişimi | ✓ | ✓ | denenmedi |
 
 ---
 

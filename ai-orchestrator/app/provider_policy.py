@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import yaml
+from app.platform_io import WINDOWS
 
 PROFILES = {'author': 'WRITE', 'reviewer': 'READ_ONLY'}
 DEFAULT = {'roles': {'author': ['codex'], 'reviewer': ['claude']}}
@@ -199,7 +200,7 @@ def load_config(path):
         if path.stat().st_size > 65536:
             raise ValueError('provider policy too large')
         try:
-            config = yaml.safe_load(path.read_text())
+            config = yaml.safe_load(path.read_text(encoding='utf-8'))
         except yaml.YAMLError as exc:
             raise ValueError('invalid providers.yaml') from exc
     if not isinstance(config, dict):
@@ -221,6 +222,13 @@ def load_config(path):
             if any(not any(covers(a, i['provider']) for a in providers) for i in default['roles'][role]):
                 raise ValueError(f'roles.{role} must be a subset of allowed.{role}')
         config['allowed'] = {role: list(allowed[role]) for role in PROFILES}
+    if WINDOWS:
+        names = [i['provider'] for chain in default['roles'].values() for i in chain]
+        names += [p for chain in config.get('allowed', {}).values() for p in chain]
+        if len({account_of(n) for n in names if kind(n) == 'agy'}) > 1:
+            # agy's sign-in lives in the one Credential Manager of the Windows user, so two "accounts" would
+            # silently be the same Google account.
+            raise ValueError('only one agy account is supported on Windows')
     return config
 
 

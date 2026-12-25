@@ -32,6 +32,7 @@ from app import catalog, mobile, user_settings
 from app.adapters.agy import agy_binary, agy_home, prepare_home
 from app.adapters.claude import claude_binary
 from app.adapters.codex import codex_binary, codex_home
+from app.platform_io import WINDOWS
 from app.provider_policy import ACCOUNT_RE, CAPABILITIES, PROFILES, allowed_for, effective, load_config, split
 from app.security import mutation_guard
 
@@ -88,6 +89,10 @@ def _installed_map() -> dict[str, bool]:
 
 
 def _login_info(db_path: Path, provider: str, account: str | None) -> dict[str, str | None]:
+    if WINDOWS and provider in ('agy', 'codex'):
+        home, variable, program = ((agy_home(str(db_path), account), 'USERPROFILE', 'agy') if provider == 'agy' else
+                                   (codex_home(str(db_path), account), 'CODEX_HOME', 'codex login'))
+        return {'command': f'cmd /c "set {variable}={home}&& {program}"', 'note': 'Ayrı ayar klasörü ile giriş'}
     if provider == 'agy':
         home = agy_home(str(db_path), account)
         return {
@@ -363,6 +368,18 @@ def _login_script(db_path: Path, provider: str, account: str | None) -> Path:
     return path
 
 
+def _open_login_console(db_path: Path, provider: str, account: str | None) -> None:
+    """Windows: the CLI itself in a new console window; fixed argv, no script and no shell."""
+    _prepare_account_home(db_path, provider, account)
+    if provider == 'agy':
+        home = agy_home(str(db_path), account)
+        args, env = [agy_binary()], prepare_home(home)
+    else:
+        home = codex_home(str(db_path), account)
+        args, env = [codex_binary(), 'login'], {**os.environ, 'CODEX_HOME': home}
+    subprocess.Popen(args, env=env, cwd=home, creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
 def _open_terminal(path: Path) -> None:
     subprocess.run(['/usr/bin/open', '-a', 'Terminal', str(path)], check=True, capture_output=True, timeout=15)
 
@@ -373,8 +390,10 @@ def open_login(base: str, request: Request):
     db_path = _db_path(request)
     provider, account = _configured(db_path, base)
     try:
-        path = _login_script(db_path, provider, account)
-        _open_terminal(path)
+        if WINDOWS:
+            _open_login_console(db_path, provider, account)
+        else:
+            _open_terminal(_login_script(db_path, provider, account))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise HTTPException(409, detail={'code': 'login_open_failed', 'detail': f'Terminal açılamadı: {exc}'[:300]}) from exc
     return {'opened': True}

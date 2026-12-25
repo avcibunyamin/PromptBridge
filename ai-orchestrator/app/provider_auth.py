@@ -6,15 +6,16 @@ organisation): it is classified in memory and discarded — never stored, return
 import json
 import logging
 import os
-import select
-import signal
 import subprocess
 import threading
 import time
 import psutil
-from app.adapters.process import group_members
+from app.adapters.process import group_members, kill_group, popen_group
 from app.adapters.codex import codex_env
+from app.platform_io import WINDOWS, wait_readable
 from app.provider_policy import kind, model_of
+if WINDOWS:
+    from app import winjob
 
 log = logging.getLogger(__name__)
 TTL, TIMEOUT, LIMIT, VERIFY = 60.0, 5.0, 4096, 1.0
@@ -55,6 +56,8 @@ def classify(provider, code, out, model=None):
 
 def _exited(pid):
     """The leader has exited but is not reaped yet (so its pid, and our group id, stay reserved)."""
+    if WINDOWS:
+        return winjob.exited(pid)
     try:
         return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
     except psutil.NoSuchProcess:
@@ -66,7 +69,7 @@ def _read(proc, timeout=TIMEOUT):
     still holds the pipe open; the leader is never reaped here."""
     deadline, buf, fd = time.monotonic() + timeout, b'', proc.stdout.fileno()
     while time.monotonic() < deadline:
-        ready = select.select([fd], [], [], 0.05)[0]
+        ready = wait_readable(fd, 0.05)
         chunk = os.read(fd, 65536) if ready else b''
         buf += chunk[:LIMIT - len(buf)]
         if not chunk and _exited(proc.pid):
@@ -94,13 +97,15 @@ def _cleanup(proc):
     leader already exited: children may live on. The leader is still unreaped here, so proc.pid cannot
     name anyone else's group."""
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        kill_group(proc.pid)
     except OSError:
         pass                                      # e.g. macOS EPERM when only the zombie leader is left; verified below
     try:
         code = proc.wait(timeout=VERIFY)
     except subprocess.TimeoutExpired:
         code = None
+    if WINDOWS and code == winjob.KILLED:
+        code = -9                                 # what a POSIX kill reports
     proc.stdout.close()
     return code, _group_gone(proc.pid)
 
@@ -123,8 +128,8 @@ def _probe(provider, binary, home=None, model=None):   # provider = kind (`codex
             env = prepare_home(home)
         else:
             env = codex_env(home) if provider == 'codex' else None
-        proc = subprocess.Popen([binary, *ARGS[provider]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, start_new_session=True, env=env)
+        proc = popen_group([binary, *ARGS[provider]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, env=env)
     except Exception:
         return 'unknown', True                    # nothing was started (e.g. the binary vanished)
     buf, exited, code, gone = b'', False, None, False

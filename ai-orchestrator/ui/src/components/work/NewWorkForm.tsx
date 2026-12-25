@@ -1,3 +1,4 @@
+import { folderName } from '../../paths'
 import { useEffect, useState } from 'react'
 import { ArrowUp, FolderOpen, LoaderCircle } from 'lucide-react'
 import { createWork, addMessage, getWork, ApiError } from '../../api'
@@ -120,7 +121,7 @@ export function NewWorkForm({onCreated,folders,initial}:{onCreated:(workId:strin
       {innerRepos&&<div className="not-repo-help"><p>{t(innerRepos.length?'work.new.notRepoHint':'work.new.notRepoHintNone')}</p>
         {innerRepos.length>0&&<p className="small">{t('work.new.innerRepos')}:</p>}
         <div className="not-repo-actions">{innerRepos.map(p=><button key={p} type="button" className="btn small mono" title={p}
-          onClick={()=>{setWorkspace(p);setError('');document.getElementById('nw-task')?.focus()}}>{p.split('/').pop()}</button>)}
+          onClick={()=>{setWorkspace(p);setError('');document.getElementById('nw-task')?.focus()}}>{folderName(p)}</button>)}
           <button type="button" className="btn small" onClick={()=>{setIsolate(false);setError('');document.getElementById('nw-task')?.focus()}}>{t('work.new.isolateOff')}</button></div>
       </div>}</div>}
     <div className="composer new-composer">
@@ -128,7 +129,7 @@ export function NewWorkForm({onCreated,folders,initial}:{onCreated:(workId:strin
         <label htmlFor="nw-workspace" className="sr-only">{t('work.new.folderLabel')}</label>
         {folders?<select id="nw-workspace" className="mono" required value={workspace} onChange={e=>setWorkspace(e.target.value)}>
           <option value="">{folders.length?t('work.new.pickFolder'):t('work.new.openOnMacFirst')}</option>
-          {folders.map(f=><option key={f} value={f}>{f.split('/').pop()||f}</option>)}</select>:<>
+          {folders.map(f=><option key={f} value={f}>{folderName(f)}</option>)}</select>:<>
         {!mobile.active&&<button type="button" className="btn small folder-pick" disabled={choosing} aria-busy={choosing} onClick={()=>void chooseFolder()}>
           {choosing?<LoaderCircle className="spin" aria-hidden/>:<FolderOpen aria-hidden/>}{workspace?t('work.new.change'):t('work.new.pickFromFinder')}</button>}
         <input id="nw-workspace" className="mono" required value={workspace} onChange={e=>setWorkspace(e.target.value)} placeholder={mobile.active?t('work.new.folderPlaceholderMobile'):t('work.new.folderPlaceholder')}/>

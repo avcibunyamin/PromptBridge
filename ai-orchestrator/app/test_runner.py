@@ -9,7 +9,6 @@ import json
 import os
 import re
 import secrets
-import signal
 import sys
 import time
 from pathlib import Path
@@ -48,7 +47,7 @@ def _wants_pytest(root: Path) -> str | None:
 
 def _pkg_scripts(root: Path) -> dict[str, Any]:
     try:
-        scripts = json.loads((root / 'package.json').read_text()).get('scripts')
+        scripts = json.loads((root / 'package.json').read_text(encoding='utf-8')).get('scripts')
     except (OSError, ValueError, AttributeError):
         return {}
     return scripts if isinstance(scripts, dict) else {}
@@ -229,7 +228,7 @@ async def run(suggestion: dict, workspace: str, cancel: asyncio.Event | None = N
     finally:
         if proc.returncode is None:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                preview.proc.kill_group(proc.pid)
             except ProcessLookupError:
                 pass
             await proc.wait()

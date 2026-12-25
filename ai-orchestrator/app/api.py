@@ -72,7 +72,7 @@ def _git_commit() -> str:
     code_dir = str(Path(__file__).resolve().parent.parent)
     try:
         head = subprocess.run(['git', '-C', code_dir, 'rev-parse', '--short', 'HEAD'],
-                              capture_output=True, text=True, timeout=2)
+                              capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=2)
         if head.returncode != 0 or not head.stdout.strip():
             return 'unknown'
         dirty = subprocess.run(['git', '-C', code_dir, 'status', '--porcelain', '--untracked-files=no', '--', '.'],
@@ -302,7 +302,7 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
         except Exception:
             schema = None
         try:
-            found = re.search(r'/assets/(index-[A-Za-z0-9_-]+\.js)', (_static / 'index.html').read_text())
+            found = re.search(r'/assets/(index-[A-Za-z0-9_-]+\.js)', (_static / 'index.html').read_text(encoding='utf-8'))
             bundle = found.group(1) if found else None
         except OSError:
             bundle = None
@@ -325,8 +325,13 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
         if getattr(request.state, "conductor_mobile_device", None):
             raise HTTPException(404, detail="not found")
         import platform
-        import pwd
         import socket
+        if os.name == 'nt':
+            import getpass
+            login = getpass.getuser()
+            return {"user": login, "login": login, "computer": socket.gethostname(),
+                    "system": f"Windows {platform.release()}"}
+        import pwd
         entry = pwd.getpwuid(os.getuid())
         try:
             computer = subprocess.run(["/usr/sbin/scutil", "--get", "ComputerName"], capture_output=True,

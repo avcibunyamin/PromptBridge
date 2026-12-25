@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from app.security import ALLOWED_ORIGINS
 from app import store
 from app.adapters import process as proc
+from app.platform_io import WINDOWS
 
 MAX_LOG_CHARS = 12000
 READY_TIMEOUT = 20.0
@@ -33,6 +34,10 @@ POLL_INTERVAL = 0.2
 # TB-13a: a dev server gets only these variables (plus LC_* and the suggestion's own HOST/PORT/...):
 # no provider keys, tokens, agent sockets or Conductor settings from the user's or launchd's environment.
 PREVIEW_ENV_ALLOW = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TZ", "TERM")
+if WINDOWS:   # programs do not start, or cannot find their own files, without these
+    PREVIEW_ENV_ALLOW += ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE",
+                          "USERNAME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+                          "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
 
 
 class PreviewError(ValueError):
@@ -99,12 +104,21 @@ def _which(name: str) -> str | None:
     return str(Path(found).resolve()) if found else None
 
 
+def _npm() -> list[str] | None:
+    """npm as an argv prefix. On Windows npm is a `.cmd` shim, which cmd.exe would parse again: run its script."""
+    npm = _which("npm")
+    if not npm or not WINDOWS:
+        return [npm] if npm else None
+    node, script = _which("node"), Path(npm).parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
+    return [node, str(script)] if node and script.is_file() else None
+
+
 def _package_json(root: Path, port: int | None) -> dict[str, Any] | None:
     pkg = root / "package.json"
     if not pkg.exists():
         return None
     try:
-        data = json.loads(pkg.read_text())
+        data = json.loads(pkg.read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError) as exc:
         raise PreviewError("invalid_package_json", f"package.json okunamadı: {exc}") from exc
     scripts = data.get("scripts") if isinstance(data, dict) else None
@@ -113,7 +127,7 @@ def _package_json(root: Path, port: int | None) -> dict[str, Any] | None:
     script = next((name for name in ("dev", "start") if isinstance(scripts.get(name), str)), None)
     if not script:
         return None
-    npm = _which("npm")
+    npm = _npm()
     if not npm:
         raise PreviewError("missing_binary", "npm bulunamadı")
     deps = {**(data.get("dependencies") or {}), **(data.get("devDependencies") or {})}
@@ -140,7 +154,7 @@ def _package_json(root: Path, port: int | None) -> dict[str, Any] | None:
     return {
         "kind": framework,
         "label": f"npm run {script}",
-        "argv": [npm, "run", script, *extra],
+        "argv": [*npm, "run", script, *extra],
         "env": {"HOST": "127.0.0.1", "PORT": str(port), "BROWSER": "none"},
         "script_path": "package.json",
         "script_digest": _sha_file(pkg),
@@ -173,7 +187,7 @@ def _python_project(root: Path, port: int | None) -> dict[str, Any] | None:
         }
     candidates = [root / "main.py", root / "app.py"]
     app_file = next((p for p in candidates if p.exists()), None)
-    if app_file and "uvicorn" in ((root / "requirements.txt").read_text(errors="ignore") if (root / "requirements.txt").exists() else ""):
+    if app_file and "uvicorn" in ((root / "requirements.txt").read_text(encoding="utf-8", errors="ignore") if (root / "requirements.txt").exists() else ""):
         module = app_file.stem
         return {
             "kind": "fastapi",
@@ -187,7 +201,7 @@ def _python_project(root: Path, port: int | None) -> dict[str, Any] | None:
         # K-065: many scripts take their port as a flag, not from PORT (ReelsVideo listens on 8080 otherwise and the
         # preview waits on the wrong port). ponytail: only argparse/click calls are matched (via ast); any other CLI
         # parser still needs PORT.
-        source = app_file.read_text(errors="ignore")
+        source = app_file.read_text(encoding="utf-8", errors="ignore")
         flags = (["--host", "127.0.0.1"] if _declares(source, "--host") else []) + (
             ["--port", str(port)] if _declares(source, "--port") else [])
         return {

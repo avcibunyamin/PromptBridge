@@ -29,6 +29,7 @@ from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
 from . import store
+from .platform_io import WINDOWS, open_nofollow
 from .routes import target_for
 from .transitions import Event, transition
 
@@ -157,10 +158,9 @@ def capture_file(path: Path, conn, archive_dir: Path | None = None,
 
     # --- read with empty-file retry -------------------------------------------
     raw: bytes | None = None
-    open_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     for attempt in range(_EMPTY_RETRY_N):
         try:
-            fd = os.open(path, open_flags)
+            fd = open_nofollow(path)
         except FileNotFoundError:
             log.warning("capture_file: %s vanished before read", path)
             return None
@@ -260,7 +260,7 @@ def _claim_failed_target(path: Path, st: os.stat_result, target: Path) -> None:
     elif stat.S_ISFIFO(st.st_mode):
         os.mkfifo(target, stat.S_IMODE(st.st_mode))
     else:
-        os.link(path, target, follow_symlinks=False)
+        os.link(path, target, **({} if WINDOWS else {'follow_symlinks': False}))   # a link never gets here
     path.unlink(missing_ok=True)
 
 

@@ -36,7 +36,7 @@ def path(db_path) -> Path:
 def load(db_path) -> tuple[dict, str | None]:
     """The saved settings over the defaults; a missing file is the defaults, a broken one too (plus an error)."""
     try:
-        data = json.loads(path(db_path).read_text())
+        data = json.loads(path(db_path).read_text(encoding='utf-8'))
     except FileNotFoundError:
         return json.loads(json.dumps(DEFAULTS)), None
     except (OSError, ValueError):
@@ -75,7 +75,7 @@ def _write(db_path, data: dict) -> None:
     target = path(db_path)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix='.settings-', suffix='.json')   # created 0600
     try:
-        with os.fdopen(fd, 'w') as f:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
         os.replace(tmp, target)
     except BaseException:

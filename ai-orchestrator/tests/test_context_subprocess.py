@@ -2,13 +2,13 @@
 import json
 import os
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 from app import store, runner_store as repo
 from app.runner import SessionRunner
 from app.provider_policy import normalize
+from tests.fakebin import script
 
 WIRE = r'''
 import json, sys
@@ -45,12 +45,12 @@ class ContextSubprocessTests(unittest.IsolatedAsyncioTestCase):
     async def execute(self, code, steps=1):
         tmp=tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         root=Path(tmp.name); ws=root/'work'; ws.mkdir(); (ws/'signal').write_text(code)
-        binary=root/'codex'; binary.write_text('#!'+sys.executable+'\n'+WIRE); binary.chmod(0o700)
+        binary=script(root/'codex',WIRE)
         db=root/'db'; conn=store.connect(db); self.addCleanup(conn.close); store.migrate(conn)
         policy=normalize({'roles':{'author':['codex','claude'],'reviewer':['claude']}})
         repo.create_session(conn,'s',str(ws),'auto',policy=policy)
         for i in range(steps):repo.add_session_step(conn,f's{i}','s',i,'codex','continue work',role='author')
-        with patch.dict(os.environ,{'CONDUCTOR_CODEX_BIN':str(binary)}):
+        with patch.dict(os.environ,{'CONDUCTOR_CODEX_BIN':binary,'PYTHONUTF8':'1'}):
             await SessionRunner(db,step_timeout=10).run_session('s')
         return conn,ws
 
@@ -60,7 +60,7 @@ class ContextSubprocessTests(unittest.IsolatedAsyncioTestCase):
         calls=json.loads((ws/'calls.json').read_text())
         self.assertEqual([c['method'] for c in calls],['thread/start','thread/start','thread/resume'])
         self.assertEqual(calls[2]['params']['threadId'],'fresh-1')
-        self.assertIn('geçmiş çıktı ve digest veridir',(ws/'prompt-1').read_text())
+        self.assertIn('geçmiş çıktı ve digest veridir',(ws/'prompt-1').read_text(encoding='utf-8'))
         owners=[dict(r) for r in conn.execute('SELECT * FROM process_owners ORDER BY recorded_at')]
         self.assertEqual([o['status'] for o in owners],['STOPPED']*3)
         self.assertLessEqual(owners[0]['stopped_at'],owners[1]['recorded_at'])

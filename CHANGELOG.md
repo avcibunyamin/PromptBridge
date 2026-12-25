@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Windows support for the server, the panel and the Claude Code, Codex and Antigravity runs (`docs/WINDOWS.md`): process groups as Job Objects, link-safe file reads, sign-in in its own console window, the folder dialog. One Antigravity account; no pre-review test sandbox.
+
 ## [0.6.0] - 2026-10-30
 
 ### Added

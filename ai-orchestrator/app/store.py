@@ -93,10 +93,10 @@ def migrate(conn, *, worker_owned=False):
             raise ValueError('migration requires a dedicated connection outside a transaction')
         database = conn.execute('PRAGMA database_list').fetchone()[2]
         if database and not worker_owned:
-            import fcntl
+            from app.platform_io import lock_exclusive
             owner = open(Path(database).with_suffix('.runner.lock'), 'a')
             try:
-                fcntl.flock(owner.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_exclusive(owner)
             except BaseException:
                 owner.close()
                 raise
@@ -130,7 +130,7 @@ def _migrate_transaction(conn):
                 conn.execute('ALTER TABLE works ADD COLUMN deleted_at TEXT')
         # Avoid executescript(): it can commit the caller's transaction early.
         statement = ""
-        for line in Path(__file__).with_name("schema.sql").read_text().splitlines(keepends=True):
+        for line in Path(__file__).with_name("schema.sql").read_text(encoding='utf-8').splitlines(keepends=True):
             statement += line
             if sqlite3.complete_statement(statement):
                 conn.execute(statement)
@@ -148,7 +148,7 @@ def _migrate_transaction(conn):
 
 def _rebuild_attempts(conn):
     exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_attempts'").fetchone()
-    schema = Path(__file__).with_name('schema.sql').read_text()
+    schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf-8')
     start = schema.index('CREATE TABLE IF NOT EXISTS session_attempts (')
     statement = schema[start:schema.index(';', start)+1]
     

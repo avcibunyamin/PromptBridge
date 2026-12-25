@@ -9,16 +9,25 @@ import asyncio
 import json
 import os
 from pathlib import Path
-import pwd
 import stat
 import subprocess
 import tempfile
 import time
 from app.adapters.base import BaseAdapter, AdapterResult
 from app.adapters.process import executable, stop_process, spawn_owned, release_gate
+from app.platform_io import WINDOWS
 from app.provider_errors import agy_error
 
-AGY_CANDIDATES = (str(Path(pwd.getpwuid(os.getuid()).pw_dir) / '.local/bin/agy'),)
+
+def _real_home():
+    if WINDOWS:
+        return str(Path.home())
+    import pwd
+    return pwd.getpwuid(os.getuid()).pw_dir
+
+
+AGY_CANDIDATES = ((os.path.join(os.environ.get('LOCALAPPDATA', _real_home()), 'agy', 'bin', 'agy.exe'),) if WINDOWS
+                  else (str(Path(_real_home()) / '.local/bin/agy'),))
 CONFIG_DIRS = ('.agents', '.agent', '_agents', '_agent')
 CONFIG_FILES = ('mcp_config.json', 'hooks.json')
 STDERR_LIMIT = 65536
@@ -93,7 +102,7 @@ def tool_detail(info):
 def prepare_home(home):
     """The environment for every agy process: its own HOME with its own unlocked keychain and pinned
     empty permissions. Raises ValueError when any of it cannot be ensured (the process is not started)."""
-    if os.path.realpath(home) == os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir):
+    if os.path.realpath(home) == os.path.realpath(_real_home()):
         raise ValueError('agy home must not be the real home directory')
     try:
         os.mkdir(home, 0o700)
@@ -101,6 +110,11 @@ def prepare_home(home):
         pass
     if not stat.S_ISDIR(os.lstat(home).st_mode):
         raise ValueError(f'agy home is not a real directory: {home}')
+    if WINDOWS:
+        # Settings, hooks and MCP servers come from this home, but agy keeps its sign-in in the Windows Credential
+        # Manager, which is one per Windows user: provider_policy therefore allows a single agy account here.
+        pin_permissions(home)
+        return {**os.environ, 'HOME': home, 'USERPROFILE': home}
     # K-018/3: a keychain inside this HOME keeps macOS from asking for one (a dialog nobody answers).
     # Re-created if the home was wiped; the user's own keychain search list resolves `~` to the real home.
     # K-058: macOS 27 no longer unlocks a file named login.keychain-db from the command line, and the ones it
@@ -195,7 +209,10 @@ class AgyAdapter(BaseAdapter):
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             yield {'type': 'failed', 'result': _failed('agy_home_unusable', 'AUTH', {'detail': str(exc)[:300]})}
             return
-        args = [agy_binary(), '-p', RULES.format(tools=TOOLS[profile]) + prompt, '--model', self.model,
+        prompt = RULES.format(tools=TOOLS[profile]) + prompt
+        # A Windows command line holds 32,767 characters, less than a long prompt: there it goes through stdin.
+        # --no-server: never attach to a shared agy server that the user's own agy started with other settings.
+        args = [agy_binary(), *(['--no-server', '--input-format', 'stream-json'] if WINDOWS else ['-p', prompt]), '--model', self.model,
                 '--output-format', 'stream-json', '--print-timeout', '0']
         if profile == 'WRITE':
             args += ['--mode', 'accept-edits']
@@ -209,6 +226,10 @@ class AgyAdapter(BaseAdapter):
             yield {'type': 'process_started', 'ownership': owner}
             release_gate(gate)
             gate = None
+            if WINDOWS:
+                message = {'event': 'user', 'message': {'content': prompt}}
+                process.stdin.write((json.dumps(message) + '\n').encode())
+                await process.stdin.drain()
             process.stdin.close()
             async for line in process.stdout:
                 try:

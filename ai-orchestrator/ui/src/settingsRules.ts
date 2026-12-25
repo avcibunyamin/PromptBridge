@@ -1,4 +1,5 @@
 /** TB-19 (K-026): pure settings rules (only the i18n `t` import, no fetch/React, so `npm test` covers them). */
+import { folderName } from './paths.ts'
 import { t } from './i18n/index.ts'
 
 export type Team = { author: string[]; reviewer: string[] }
@@ -119,7 +120,7 @@ export function groupByProject<T extends { workspace_path: string; isolation?: {
   for (const w of works) {
     const key = w.isolation?.source ?? w.workspace_path
     let g = groups.get(key)
-    if (!g) groups.set(key, g = { key, name: key.split('/').filter(Boolean).pop() || key, works: [] })
+    if (!g) groups.set(key, g = { key, name: folderName(key), works: [] })
     g.works.push(w)
   }
   return [...groups.values()]

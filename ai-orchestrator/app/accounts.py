@@ -316,6 +316,9 @@ def add_account(body: AddAccountRequest, request: Request):
         allowed = {r: list( items) for r, items in allowed_for(config).items()}
         if any(base_of(x) == base for r in PROFILES for x in allowed[r]):
             raise HTTPException(409, detail={'code': 'exists', 'detail': f'Bu adda bir hesap zaten var ({base})'})
+        if WINDOWS and provider == 'agy' and any(split(x)[0] == 'agy' for r in PROFILES for x in allowed[r]):
+            raise HTTPException(422, detail={'code': 'validation_error', 'detail':
+                "Windows'ta tek Antigravity hesabı eklenebilir: agy oturumu Windows kullanıcısı başına tektir"})
         for role in roles:
             allowed[role].append(base)
         new_config = dict(config, allowed=allowed)

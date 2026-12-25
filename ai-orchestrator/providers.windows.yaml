@@ -6,7 +6,7 @@ roles:
     - provider: claude
       profile: WRITE
   reviewer:
-    - provider: agy@acct1/gemini-3.8-flash-high
+    - provider: agy@acct1/gemini-4-neon-high   # `agy models` lists what your account has
       profile: READ_ONLY
 require_handover_approval: false
 max_context_continuations: 0

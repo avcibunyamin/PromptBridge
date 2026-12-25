@@ -55,10 +55,15 @@ class AccountsTest(unittest.TestCase):
         fake_agy.write_text('#!' + sys.executable + '\nsys.exit(0)\n', encoding='utf-8')
         fake_agy.chmod(0o755)
 
+        fake_codex = self.home / 'fake-codex'
+        fake_codex.write_text('#!' + sys.executable + '\nsys.exit(0)\n', encoding='utf-8')
+        fake_codex.chmod(0o755)
+
         env = patch.dict(os.environ, {
             'AI_ORCHESTRATOR_ROOT': str(self.root),
             'CONDUCTOR_SECURITY_BIN': str(sec_bin),
             'CONDUCTOR_AGY_BIN': str(fake_agy),
+            'CONDUCTOR_CODEX_BIN': str(fake_codex),
         })
         env.start()
         self.addCleanup(env.stop)
